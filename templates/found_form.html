@@ -134,20 +134,20 @@ Báo nhặt được đồ
             
             <!-- Input thực tế gửi lên server -->
             <input type="file" name="hinh_anh" id="previewImage" accept="image/*" multiple class="d-none">
-            <!-- Input phụ mở thẳng camera trên điện thoại -->
+            <!-- Input dự phòng mở camera trên điện thoại -->
             <input type="file" id="cameraInput" accept="image/*" capture="environment" class="d-none">
-            <!-- Input phụ mở thư viện ảnh -->
+            <!-- Input mở thư viện ảnh -->
             <input type="file" id="galleryInput" accept="image/*" multiple class="d-none">
 
             <div class="d-flex flex-wrap gap-2">
-                <button type="button" id="btnOpenCamera" class="btn btn-outline-success fw-semibold" onclick="document.getElementById('cameraInput').click()">
-                    📸 Chụp ảnh mới
+                <button type="button" id="btnOpenCamera" class="btn btn-outline-success fw-semibold" onclick="openLaptopCamera()">
+                    📸 Chụp bằng Camera
                 </button>
                 <button type="button" id="btnOpenGallery" class="btn btn-outline-secondary fw-semibold" onclick="document.getElementById('galleryInput').click()">
-                    🖼️ Chọn từ thư viện
+                    🖼️ Chọn từ máy / thư viện
                 </button>
             </div>
-            <small id="compressStatus" class="text-muted d-block mt-1">💡 Ảnh chụp được tự động tối ưu dung lượng siêu nhẹ (~120KB) giúp đăng bài cực nhanh trên 4G/Wi-Fi.</small>
+            <small id="compressStatus" class="text-muted d-block mt-1">💡 Hỗ trợ chụp trực tiếp bằng Camera laptop/điện thoại, tự động tối ưu dung lượng siêu nhẹ (~120KB).</small>
 
             <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
                 <button type="button" id="btnAiAutoFill" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-semibold" onclick="runAiAutoFill()">
@@ -155,6 +155,27 @@ Báo nhặt được đồ
                 </button>
                 <span id="aiAutoFillStatus" class="small text-muted"></span>
             </div>
+        </div>
+    </div>
+
+    <!-- Khung Camera trực tiếp (Webcam Laptop / Điện thoại) -->
+    <div id="webcamBox" class="mt-3 p-3 border rounded-4 bg-light text-center d-none shadow-sm">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="fw-bold text-success">📷 Camera trực tiếp (Đưa đồ vật vào giữa khung hình)</span>
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="closeLaptopCamera()">
+                ✖ Đóng camera
+            </button>
+        </div>
+        <div class="position-relative d-inline-block w-100" style="max-width: 480px;">
+            <video id="webcamVideo" autoplay playsinline muted class="w-100 rounded-3 border bg-dark" style="max-height: 340px; object-fit: cover;"></video>
+        </div>
+        <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
+            <button type="button" id="btnSnapPhoto" class="btn btn-success fw-bold px-4 rounded-pill" onclick="captureFromWebcam()">
+                📸 Chụp ảnh này
+            </button>
+            <button type="button" id="btnSwitchCam" class="btn btn-outline-secondary rounded-pill px-3" onclick="switchCameraFacing()">
+                🔄 Đổi camera
+            </button>
         </div>
     </div>
 
@@ -182,7 +203,92 @@ const galleryInput = document.getElementById("galleryInput");
 const previewContainer = document.getElementById("multiImgPreview");
 const counterLabel = document.getElementById("imgCounterLabel");
 const compressStatus = document.getElementById("compressStatus");
+
+const webcamBox = document.getElementById("webcamBox");
+const webcamVideo = document.getElementById("webcamVideo");
+let webcamStream = null;
+let currentFacingMode = "environment";
 let accumulatedFiles = [];
+
+async function openLaptopCamera() {
+    if (accumulatedFiles.length >= 3) {
+        alert("⚠️ Bạn đã chọn đủ tối đa 3 ảnh. Hãy xóa bớt 1 ảnh nếu muốn chụp thêm!");
+        return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        cameraInput.click();
+        return;
+    }
+
+    try {
+        stopWebcamStream();
+        const constraints = {
+            video: {
+                facingMode: { ideal: currentFacingMode },
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+            },
+            audio: false
+        };
+        webcamStream = await navigator.mediaDevices.getUserMedia(constraints);
+        webcamVideo.srcObject = webcamStream;
+        webcamBox.classList.remove("d-none");
+        webcamBox.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (err) {
+        console.warn("Không mở được WebRTC camera, chuyển sang input file:", err);
+        cameraInput.click();
+    }
+}
+
+function stopWebcamStream() {
+    if (webcamStream) {
+        webcamStream.getTracks().forEach(track => track.stop());
+        webcamStream = null;
+    }
+    if (webcamVideo) {
+        webcamVideo.srcObject = null;
+    }
+}
+
+function closeLaptopCamera() {
+    stopWebcamStream();
+    webcamBox.classList.add("d-none");
+}
+
+async function switchCameraFacing() {
+    currentFacingMode = (currentFacingMode === "environment") ? "user" : "environment";
+    await openLaptopCamera();
+}
+
+function captureFromWebcam() {
+    if (!webcamStream || !webcamVideo.videoWidth) return;
+    if (accumulatedFiles.length >= 3) {
+        alert("⚠️ Đã đủ tối đa 3 ảnh!");
+        closeLaptopCamera();
+        return;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = webcamVideo.videoWidth;
+    canvas.height = webcamVideo.videoHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(webcamVideo, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(async function (blob) {
+        if (!blob) return;
+        const rawFile = new File([blob], `cam_${Date.now()}.jpg`, {
+            type: "image/jpeg",
+            lastModified: Date.now()
+        });
+        await handleIncomingFiles([rawFile]);
+        if (accumulatedFiles.length >= 3) {
+            closeLaptopCamera();
+        }
+    }, "image/jpeg", 0.90);
+}
+
+window.addEventListener("beforeunload", stopWebcamStream);
 
 function compressImageFile(file, maxDim = 1024, quality = 0.82) {
     return new Promise((resolve) => {
@@ -292,7 +398,7 @@ async function handleIncomingFiles(fileList) {
     const btnGal = document.getElementById("btnOpenGallery");
     btnCam.disabled = true;
     btnGal.disabled = true;
-    compressStatus.innerHTML = '<span class="text-success fw-semibold">⏳ Đang nén tối ưu ảnh trên điện thoại...</span>';
+    compressStatus.innerHTML = '<span class="text-success fw-semibold">⏳ Đang nén tối ưu ảnh...</span>';
 
     for (const file of toProcess) {
         const optimized = await compressImageFile(file, 1024, 0.82);
@@ -314,6 +420,7 @@ galleryInput.addEventListener("change", async function () {
 });
 
 document.getElementById("foundForm").addEventListener("submit", function () {
+    closeLaptopCamera();
     const submitBtn = document.getElementById("btnSubmitForm");
     submitBtn.disabled = true;
     submitBtn.innerHTML = "⏳ Đang lưu & đối sánh AI...";
