@@ -182,7 +182,7 @@ with app.app_context():
         db.session.rollback()
         print(f"Thông báo DB migration: {e}")
 
-CACHE_VERSION = 59
+CACHE_VERSION = 60
 CACHE_FILE = f"feature_cache_mobilenet_v{CACHE_VERSION}.json"
 CACHE_LOCK = threading.Lock()
 MAX_CACHE_SIZE = 400
@@ -742,6 +742,48 @@ def _compute_masked_color_hist(small_48, fg_mask):
     return [x * inv for x in bins]
 
 
+def _compute_spatial_structure(fg_crop):
+    """
+    Trích xuất đặc trưng cấu trúc không gian & họa tiết cục bộ (lưới 6x6):
+    - Phân bố độ sáng chuẩn hóa (36 chiều)
+    - Phân bố độ tương phản/biên cạnh cục bộ để phân biệt chữ in, logo, sọc trang trí (36 chiều)
+    """
+    try:
+        gray = ImageOps.autocontrast(fg_crop.convert("L"), cutoff=2).resize((24, 24), Image.Resampling.BILINEAR)
+        px = list(gray.getdata())
+
+        luma_grid = []
+        edge_grid = []
+        for gy in range(6):
+            for gx in range(6):
+                vals = []
+                edges = []
+                for dy in range(4):
+                    y = gy * 4 + dy
+                    for dx in range(4):
+                        x = gx * 4 + dx
+                        v = px[y * 24 + x] / 255.0
+                        vals.append(v)
+                        if x + 1 < 24:
+                            edges.append(abs(v - px[y * 24 + (x + 1)] / 255.0))
+                        if y + 1 < 24:
+                            edges.append(abs(v - px[(y + 1) * 24 + x] / 255.0))
+                luma_grid.append(sum(vals) / len(vals))
+                edge_grid.append((sum(edges) / len(edges)) if edges else 0.0)
+
+        mean_l = sum(luma_grid) / len(luma_grid)
+        std_l = math.sqrt(sum((v - mean_l) ** 2 for v in luma_grid) / len(luma_grid)) + 1e-5
+        norm_luma = [round((v - mean_l) / std_l, 4) for v in luma_grid]
+
+        mean_e = sum(edge_grid) / len(edge_grid)
+        std_e = math.sqrt(sum((v - mean_e) ** 2 for v in edge_grid) / len(edge_grid)) + 1e-5
+        norm_edge = [round((v - mean_e) / std_e, 4) for v in edge_grid]
+
+        return norm_luma, norm_edge
+    except Exception:
+        return [], []
+
+
 def calculate_image_features(img_path):
     if not check_real_image(img_path):
         return None
@@ -774,6 +816,7 @@ def calculate_image_features(img_path):
 
             cw, ch = fg_crop.size
             aspect_ratio = min(cw, ch) / max(1.0, max(cw, ch))
+            spatial_luma, spatial_edge = _compute_spatial_structure(fg_crop)
 
             features = {
                 "version": CACHE_VERSION,
@@ -781,6 +824,8 @@ def calculate_image_features(img_path):
                 "mobilenet_flip": emb_flip,
                 "top_class_ids": combined_top_ids,
                 "fg_color_hist": fg_color_hist,
+                "spatial_luma": spatial_luma,
+                "spatial_edge": spatial_edge,
                 "aspect_ratio": aspect_ratio,
                 "visual_colors": list(visual_colors),
             }
@@ -807,7 +852,12 @@ def _cosine_sim(v1, v2):
 
 
 def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, color_conflict=False):
-    """Chấm điểm hình ảnh trên thang chuẩn 0–50 điểm (Màu vật thể 0–18đ + MobileNetV2 0–32đ)."""
+    """
+    Chấm điểm hình ảnh trên thang chuẩn 0–50 điểm:
+    1. Màu sắc vật thể tách nền (0–14đ)
+    2. Cấu trúc không gian & họa tiết cục bộ lưới 6x6 (0–16đ) -> phân biệt mẫu mã, logo, chữ in
+    3. Hình thái học sâu MobileNetV2 (0–20đ) -> nhận diện đúng chủng loại đồ vật
+    """
     if u1 == u2:
         return 50, 1.0, True
 
@@ -816,13 +866,30 @@ def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, c
     if f1 is None or f2 is None:
         return 0, 0.0, False
 
+    # 1. Điểm màu sắc vật thể (0–14đ): siết chặt ngưỡng để không thổi phồng khi chỉ trùng màu cơ bản
     h1 = f1.get("fg_color_hist", [])
     h2 = f2.get("fg_color_hist", [])
     color_inter = sum(min(a, b) for a, b in zip(h1, h2)) if (h1 and h2) else 0.0
     color_cos = _cosine_sim(h1, h2) if (h1 and h2) else 0.0
-    color_blend = 0.50 * color_inter + 0.50 * color_cos
-    color_pts = max(2, min(18, int(round(((color_blend - 0.15) / 0.45) * 18))))
+    color_blend = 0.55 * color_inter + 0.45 * color_cos
+    color_pts = max(1, min(14, int(round(((color_blend - 0.25) / 0.62) * 14))))
 
+    # 2. Điểm cấu trúc không gian & họa tiết cục bộ (0–16đ)
+    l1, l2 = f1.get("spatial_luma", []), f2.get("spatial_luma", [])
+    ed1, ed2 = f1.get("spatial_edge", []), f2.get("spatial_edge", [])
+    ar1 = float(f1.get("aspect_ratio", 0.7))
+    ar2 = float(f2.get("aspect_ratio", 0.7))
+    ar_sim = 1.0 - min(1.0, abs(ar1 - ar2))
+
+    if l1 and l2 and ed1 and ed2:
+        luma_sim = max(0.0, _cosine_sim(l1, l2))
+        edge_sim = max(0.0, _cosine_sim(ed1, ed2))
+        struct_raw = 0.45 * luma_sim + 0.40 * edge_sim + 0.15 * ar_sim
+        struct_pts = max(2, min(16, int(round(((struct_raw - 0.25) / 0.65) * 16))))
+    else:
+        struct_pts = int(round(4 + ar_sim * 8))
+
+    # 3. Điểm nhận diện hình thái MobileNetV2 (0–20đ)
     e1 = f1.get("mobilenet_emb")
     e2 = f2.get("mobilenet_emb")
     e2_flip = f2.get("mobilenet_flip")
@@ -835,21 +902,23 @@ def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, c
         sim_orig = _cosine_sim(e1, e2)
         sim_flip = _cosine_sim(e1, e2_flip) if e2_flip else sim_orig
         deep_sim = max(sim_orig, sim_flip)
-        deep_pts = max(6, min(32, int(round(((deep_sim - 0.25) / 0.55) * 32))))
-        if shared_visual_classes >= 3:
-            deep_pts = min(32, deep_pts + 4)
+        deep_pts = max(4, min(20, int(round(((deep_sim - 0.35) / 0.60) * 20))))
+        if shared_visual_classes >= 3 and deep_sim >= 0.75:
+            deep_pts = min(20, deep_pts + 2)
     else:
-        ar1 = float(f1.get("aspect_ratio", 0.7))
-        ar2 = float(f2.get("aspect_ratio", 0.7))
-        ar_sim = 1.0 - min(1.0, abs(ar1 - ar2))
-        deep_pts = int(round(10 + ar_sim * 16))
+        deep_pts = int(round(6 + ar_sim * 10))
 
-    total = color_pts + deep_pts
+    total = color_pts + struct_pts + deep_pts
 
-    if color_conflict and total < 44:
-        total = int(round(total * 0.80))
+    # Kiểm tra xung đột màu trực quan từ ảnh (nếu cả 2 ảnh đều rõ màu chủ đạo nhưng khác nhau)
+    vc1 = set(f1.get("visual_colors", []))
+    vc2 = set(f2.get("visual_colors", []))
+    visual_color_conflict = bool(vc1 and vc2 and not vc1.intersection(vc2))
 
-    total = max(8, min(49, total))
+    if (color_conflict or visual_color_conflict) and total < 44:
+        total = int(round(total * 0.78))
+
+    total = max(6, min(49, total))
 
     if not is_same_keyword and not visually_same_object:
         cap = 26 if is_same_cat else 18
@@ -1779,7 +1848,7 @@ def found_return(id):
 @app.route("/match/<int:item_id>")
 def match_items(item_id=None):
     """
-    Đối sánh v59 (Head-Noun NLP + Tổng quát):
+    Đối sánh v60 (Head-Noun NLP + Spatial Structure 6x6 + MobileNetV2):
     Thang 5 tiêu chí chuẩn 100 điểm (50 + 15 + 15 + 10 + 10 = 100).
     """
     page = request.args.get("page", 1, type=int)
