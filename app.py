@@ -86,6 +86,7 @@ def format_vn_date(date_val):
             continue
     return s
 
+
 @app.template_filter("mask_hint")
 def mask_distinctive_hint(note_val):
     if not note_val:
@@ -116,6 +117,7 @@ def mask_distinctive_hint(note_val):
     masked = re.sub(r'(?<=[a-zà-ỹ0-9,]\s)[A-ZÀ-Ỹ][a-zà-ỹ]+', mask_mid_sentence_caps, masked)
 
     return masked
+
 
 UPLOAD_FOLDER = os.path.join("static", "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -1028,22 +1030,16 @@ def location_score(loc1, loc2):
     v2 = strip_accents(normalize_location_text(loc2))
     if not v1 or not v2:
         return 0
+
+    # 1. Chọn đúng cùng một phòng / địa điểm có sẵn -> 10 điểm
     if v1 == v2:
         return 10
 
-    base1 = re.sub(r'\d+', '', v1).strip()
-    base2 = re.sub(r'\d+', '', v2).strip()
-    if base1 and base1 == base2:
+    # 2. Tên địa điểm này nằm gọn trong tên địa điểm kia (VD: "Phòng Tin" và "Phòng Tin học 1") -> 7 điểm
+    if len(v1) >= 4 and len(v2) >= 4 and (v1 in v2 or v2 in v1):
         return 7
 
-    if len(v1) >= 2 and len(v2) >= 2 and v1[:2] == v2[:2] and v1[0].isdigit():
-        return 6
-
-    sim = SequenceMatcher(None, v1, v2).ratio()
-    if sim > 0.75:
-        return 7
-    elif sim > 0.45:
-        return 4
+    # 3. Khác phòng / khác địa điểm -> 0 điểm (không tự đoán phòng lân cận)
     return 0
 
 
@@ -1680,7 +1676,6 @@ def dashboard():
             same_key = (sim >= 0.72) or (k1 == k2 and k1 != "")
             same_cat = (c1 != "" and c1 == c2)
             _, c_conf = evaluate_color_match(l, f, same_key)
-           # if not same_key and (not same_cat or not (has1 and has2) or c_conf):
             if not same_key and not same_cat:
                 continue
             ai_candidate_pairs += 1
@@ -1837,9 +1832,6 @@ def match_items(item_id=None):
                     both_have_imgs = lost.has_image and found.has_image
                     if not is_same_key and not is_same_cat:
                         continue
-                    #if not is_same_key:
-                        #if not is_same_cat or not both_have_imgs or color_conflict:
-                            #continue
 
                     sig = (
                         strip_accents(lost.ten_do),
@@ -1951,10 +1943,7 @@ def match_items(item_id=None):
                 + item["score_date"]
             )
             if total_score < 52:
-                    continue
-           # if not item["is_same_key"]:
-                #if ten_score_final < 8 or anh_score < 36 or total_score < 68:
-                    #continue
+                continue
 
             if total_score >= 75:
                 ket_luan = "🟢 Khả năng trùng khớp cao"
