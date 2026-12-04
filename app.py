@@ -386,7 +386,7 @@ def auto_normalize_category(ten_do, selected_loai_do):
     raw_cat = str(selected_loai_do or "").strip()
 
     explicit_rules = [
-        ("Khác", ["rubic", "rubik", "binh nuoc", "chai nuoc", "binh giu nhiet", "chia khoa", "o ", "du "]),
+        ("Khác", ["rubic", "rubik", "rrubic", "binh nuoc", "chai nuoc", "binh giu nhiet", "chia khoa", "o ", "du "]),
         ("Trang phục / Phụ kiện (Áo khoác, Ví...)", ["balo", "ba lo", "ao khoac", "ao am", "vi ", "bop ", "mu ", "non ", "vali", "cap sach"]),
         ("Thiết bị điện tử (Laptop, Điện thoại...)", ["casio", "fx580", "fx 580", "880btg", "laptop", "dien thoai", "iphone", "samsung", "chuot may", "tai nghe", "dong ho thong minh"]),
         ("Giấy tờ / Thẻ học sinh", ["the hoc sinh", "the hs", "can cuoc", "cccd", "giay to", "chung minh"]),
@@ -1708,7 +1708,7 @@ def dashboard():
     category_counts = {cat: 0 for cat in CATEGORIES_MAP.keys()}
 
     for item in all_items:
-        raw_cat = str(item.loai_do).strip() if item.loai_do else "Khác"
+        raw_cat = auto_normalize_category(item.ten_do, item.loai_do) or "Khác"
         mapped = False
         for new_cat, old_list in CATEGORIES_MAP.items():
             if any(old.lower() in raw_cat.lower() or raw_cat.lower() in old.lower() for old in old_list):
@@ -1726,7 +1726,7 @@ def dashboard():
     so_da_hoan_tra = len(da_tra_found)
     ty_le_hoan_tra = round((so_da_hoan_tra / tong_found) * 100, 1) if tong_found > 0 else 0.0
 
-    # Đọc thời điểm đăng tin thực tế từ DB để tránh sai lệch do học sinh gõ nhầm ngày tháng
+    # Đọc dấu thời gian đăng tin thực tế từ DB (ngay_dang) để đo tốc độ bàn giao chuẩn xác
     ngay_dang_map = {}
     try:
         rows = db.session.execute(text("SELECT id, ngay_dang FROM found_item WHERE ngay_dang IS NOT NULL")).fetchall()
@@ -1747,22 +1747,25 @@ def dashboard():
     durations_hours = []
     for f in da_tra_found:
         if getattr(f, "thoi_diem_tra", None):
-            dt_start = ngay_dang_map.get(f.id) or parse_date_flexible(f.ngay_nhat)
+            dt_start = ngay_dang_map.get(f.id)
             if dt_start:
                 diff_sec = (f.thoi_diem_tra - dt_start).total_seconds()
-                if diff_sec >= 0:
+                # Chỉ tính các ca bàn giao thực tế có dấu thời gian hệ thống hợp lệ (<= 7 ngày)
+                if 0 <= diff_sec <= 7 * 86400:
                     durations_hours.append(diff_sec / 3600.0)
 
     if durations_hours:
         avg_hours = sum(durations_hours) / len(durations_hours)
-        if avg_hours < 24:
+        if avg_hours < 1.0:
+            thoi_gian_tb = f"{max(1, round(avg_hours * 60))} phút"
+        elif avg_hours < 24:
             thoi_gian_tb = f"{round(avg_hours, 1)} giờ"
         else:
             thoi_gian_tb = f"{round(avg_hours / 24.0, 1)} ngày"
     else:
         thoi_gian_tb = "Chưa đủ mẫu"
 
-    # Thống kê hiệu suất AI: Tỷ lệ lọc nhiễu đa tầng & Số cặp ghép nối tiềm năng
+    # Thống kê hiệu suất AI: Đồng bộ ngưỡng điểm >= 52 (tiềm năng) và >= 75 (tin cậy cao)
     active_lost = [l for l in all_items if l.trang_thai != "DA_TIM"]
     active_found = [f for f in all_found if f.trang_thai != "DA_TRA"]
     ai_total_pairs = len(active_lost) * len(active_found)
@@ -1780,12 +1783,34 @@ def dashboard():
             sim = similarity(l.ten_do, f.ten_do)
             same_key = (sim >= 0.72) or (k1 == k2 and k1 != "")
             same_cat = (c1 != "" and c1 == c2)
-            _, c_conf = evaluate_color_match(l, f, same_key)
             if not same_key and not same_cat:
                 continue
-            ai_candidate_pairs += 1
-            if same_key and not c_conf:
-                ai_high_conf_pairs += 1
+
+            ten_sc = (15 if sim >= 0.85 else max(11, int(sim * 15))) if same_key else int(round(sim * 15))
+            mau_sc, c_conf = evaluate_color_match(l, f, same_key)
+            loc_sc = location_score(l.noi_mat, f.noi_nhat)
+            date_sc = date_score(l.ngay_mat, f.ngay_nhat)
+
+            img_sc = 0
+            if has1 and has2:
+                # Ưu tiên lấy nhanh từ cache nếu có
+                list1 = split_image_list(l.hinh_anh)
+                list2 = split_image_list(f.hinh_anh)
+                if any(get_feature_cache(u) for u in list1) and any(get_feature_cache(u) for u in list2):
+                    img_sc, _, _, _, _ = image_score(
+                        l.hinh_anh, f.hinh_anh,
+                        is_same_keyword=same_key,
+                        is_same_cat=same_cat,
+                        color_conflict=c_conf
+                    )
+                else:
+                    img_sc = 35 if (same_key and not c_conf) else 15
+
+            est_total = ten_sc + mau_sc + loc_sc + date_sc + img_sc
+            if est_total >= 52:
+                ai_candidate_pairs += 1
+                if est_total >= 75:
+                    ai_high_conf_pairs += 1
 
     ai_noise_filtered = max(0, ai_total_pairs - ai_candidate_pairs)
     ai_filter_rate = round((ai_noise_filtered / ai_total_pairs) * 100, 1) if ai_total_pairs > 0 else 0.0
