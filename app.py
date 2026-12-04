@@ -182,7 +182,7 @@ with app.app_context():
         db.session.rollback()
         print(f"Thông báo DB migration: {e}")
 
-CACHE_VERSION = 60
+CACHE_VERSION = 61
 CACHE_FILE = f"feature_cache_mobilenet_v{CACHE_VERSION}.json"
 CACHE_LOCK = threading.Lock()
 MAX_CACHE_SIZE = 400
@@ -312,7 +312,7 @@ def _extract_mobilenet_embedding(pil_img):
 STOP_WORDS_NO_ACCENT = {
     "con", "cai", "chiec", "hop", "bo", "cap", "doi", "qua", "trai",
     "tam", "buc", "to", "cuc", "quyen", "cuon", "cay", "ve", "mau",
-    "loai", "de", "ban", "hoc", "do", "dung", "cu", "thiet", "bi", "vat"
+    "loai", "de", "ban", "hoc", "do", "dung", "cu", "thiet", "bi", "vat", "choi"
 }
 COLOR_WORDS_MAP = {
     "den": "đen", "do": "đỏ", "xanh": "xanh", "vang": "vàng",
@@ -349,7 +349,7 @@ CATEGORIES_MAP = {
         "Giấy tờ / Thẻ học sinh", "Giấy tờ", "Thẻ học sinh", "Thẻ HS", "Căn cước", "Thẻ", "CCCD"
     ],
     "Khác": [
-        "Khác", "Bình nước", "Chai nước", "Ly", "Không xác định", "vase", "Khu vực khác"
+        "Khác", "Bình nước", "Chai nước", "Ly", "Không xác định", "vase", "Khu vực khác", "Rubic", "Rubik"
     ]
 }
 
@@ -386,11 +386,11 @@ def auto_normalize_category(ten_do, selected_loai_do):
     raw_cat = str(selected_loai_do or "").strip()
 
     explicit_rules = [
+        ("Khác", ["rubic", "rubik", "binh nuoc", "chai nuoc", "binh giu nhiet", "chia khoa", "o ", "du "]),
         ("Trang phục / Phụ kiện (Áo khoác, Ví...)", ["balo", "ba lo", "ao khoac", "ao am", "vi ", "bop ", "mu ", "non ", "vali", "cap sach"]),
         ("Thiết bị điện tử (Laptop, Điện thoại...)", ["casio", "fx580", "fx 580", "880btg", "laptop", "dien thoai", "iphone", "samsung", "chuot may", "tai nghe", "dong ho thong minh"]),
         ("Giấy tờ / Thẻ học sinh", ["the hoc sinh", "the hs", "can cuoc", "cccd", "giay to", "chung minh"]),
         ("Sách vở / Dụng cụ học tập", ["sach ", "vo ", "tap ", "but ", "thuoc", "compa", "hop but", "bop viet", "dung cu", "do dung hoc", "do hoc", "xac suat", "thiet bi"]),
-        ("Khác", ["binh nuoc", "chai nuoc", "binh giu nhiet", "chia khoa", "o ", "du "]),
     ]
     for target_cat, keywords in explicit_rules:
         if any(kw in f"{raw_name} " for kw in keywords):
@@ -807,25 +807,47 @@ def calculate_image_features(img_path):
             visual_colors = _detect_visual_colors_masked(small_48, fg_mask)
             fg_color_hist = _compute_masked_color_hist(small_48, fg_mask)
 
+            # 1. Đặc trưng toàn cảnh (ảnh chụp gần)
             emb_orig, top_ids_orig = _extract_mobilenet_embedding(image)
             emb_flip, top_ids_flip = (
                 _extract_mobilenet_embedding(ImageOps.mirror(image))
                 if emb_orig is not None else (None, [])
             )
-            combined_top_ids = sorted(set(top_ids_orig + top_ids_flip))
+
+            # 2. Đặc trưng phóng to vùng vật thể / trung tâm (giải quyết ảnh chụp xa)
+            w, h = image.size
+            zx, zy = int(w * 0.24), int(h * 0.24)
+            center_zoom_img = image.crop((zx, zy, w - zx, h - zy)) if (w - 2 * zx >= 32 and h - 2 * zy >= 32) else fg_crop
+            target_zoom = fg_crop if (fg_crop.size[0] >= 36 and fg_crop.size[1] >= 36) else center_zoom_img
+
+            emb_zoom, top_ids_zoom = (
+                _extract_mobilenet_embedding(target_zoom)
+                if emb_orig is not None else (None, [])
+            )
+            emb_center, top_ids_center = (
+                _extract_mobilenet_embedding(center_zoom_img)
+                if emb_orig is not None else (None, [])
+            )
+
+            combined_top_ids = sorted(set(top_ids_orig + top_ids_flip + top_ids_zoom + top_ids_center))
 
             cw, ch = fg_crop.size
             aspect_ratio = min(cw, ch) / max(1.0, max(cw, ch))
             spatial_luma, spatial_edge = _compute_spatial_structure(fg_crop)
+            zoom_luma, zoom_edge = _compute_spatial_structure(center_zoom_img)
 
             features = {
                 "version": CACHE_VERSION,
                 "mobilenet_emb": emb_orig,
                 "mobilenet_flip": emb_flip,
+                "mobilenet_zoom": emb_zoom,
+                "mobilenet_center": emb_center,
                 "top_class_ids": combined_top_ids,
                 "fg_color_hist": fg_color_hist,
                 "spatial_luma": spatial_luma,
                 "spatial_edge": spatial_edge,
+                "zoom_luma": zoom_luma,
+                "zoom_edge": zoom_edge,
                 "aspect_ratio": aspect_ratio,
                 "visual_colors": list(visual_colors),
             }
@@ -853,10 +875,10 @@ def _cosine_sim(v1, v2):
 
 def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, color_conflict=False):
     """
-    Chấm điểm hình ảnh trên thang chuẩn 0–50 điểm:
+    Chấm điểm hình ảnh đa tỷ lệ (Multi-Scale) trên thang chuẩn 0–50 điểm:
     1. Màu sắc vật thể tách nền (0–14đ)
-    2. Cấu trúc không gian & họa tiết cục bộ lưới 6x6 (0–16đ) -> phân biệt mẫu mã, logo, chữ in
-    3. Hình thái học sâu MobileNetV2 (0–20đ) -> nhận diện đúng chủng loại đồ vật
+    2. Cấu trúc không gian & họa tiết cục bộ lưới 6x6 đa tỷ lệ (0–16đ)
+    3. Hình thái học sâu MobileNetV2 đa tỷ lệ xa/gần (0–20đ)
     """
     if u1 == u2:
         return 50, 1.0, True
@@ -866,7 +888,7 @@ def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, c
     if f1 is None or f2 is None:
         return 0, 0.0, False
 
-    # 1. Điểm màu sắc vật thể (0–14đ): siết chặt ngưỡng để không thổi phồng khi chỉ trùng màu cơ bản
+    # 1. Điểm màu sắc vật thể tách nền (0–14đ)
     h1 = f1.get("fg_color_hist", [])
     h2 = f2.get("fg_color_hist", [])
     color_inter = sum(min(a, b) for a, b in zip(h1, h2)) if (h1 and h2) else 0.0
@@ -874,34 +896,48 @@ def _single_pair_image_score(u1, u2, is_same_keyword=False, is_same_cat=False, c
     color_blend = 0.55 * color_inter + 0.45 * color_cos
     color_pts = max(1, min(14, int(round(((color_blend - 0.25) / 0.62) * 14))))
 
-    # 2. Điểm cấu trúc không gian & họa tiết cục bộ (0–16đ)
-    l1, l2 = f1.get("spatial_luma", []), f2.get("spatial_luma", [])
-    ed1, ed2 = f1.get("spatial_edge", []), f2.get("spatial_edge", [])
+    # 2. Điểm cấu trúc không gian & họa tiết cục bộ đa tỷ lệ (0–16đ)
+    luma_pairs = [
+        (f1.get("spatial_luma", []), f2.get("spatial_luma", [])),
+        (f1.get("zoom_luma", []), f2.get("spatial_luma", [])),
+        (f1.get("spatial_luma", []), f2.get("zoom_luma", [])),
+        (f1.get("zoom_luma", []), f2.get("zoom_luma", [])),
+    ]
+    edge_pairs = [
+        (f1.get("spatial_edge", []), f2.get("spatial_edge", [])),
+        (f1.get("zoom_edge", []), f2.get("spatial_edge", [])),
+        (f1.get("spatial_edge", []), f2.get("zoom_edge", [])),
+        (f1.get("zoom_edge", []), f2.get("zoom_edge", [])),
+    ]
     ar1 = float(f1.get("aspect_ratio", 0.7))
     ar2 = float(f2.get("aspect_ratio", 0.7))
     ar_sim = 1.0 - min(1.0, abs(ar1 - ar2))
 
-    if l1 and l2 and ed1 and ed2:
-        luma_sim = max(0.0, _cosine_sim(l1, l2))
-        edge_sim = max(0.0, _cosine_sim(ed1, ed2))
-        struct_raw = 0.45 * luma_sim + 0.40 * edge_sim + 0.15 * ar_sim
-        struct_pts = max(2, min(16, int(round(((struct_raw - 0.25) / 0.65) * 16))))
+    best_struct_raw = 0.0
+    for (la, lb), (ea, eb) in zip(luma_pairs, edge_pairs):
+        if la and lb and ea and eb:
+            l_sim = max(0.0, _cosine_sim(la, lb))
+            e_sim = max(0.0, _cosine_sim(ea, eb))
+            s_raw = 0.45 * l_sim + 0.40 * e_sim + 0.15 * ar_sim
+            if s_raw > best_struct_raw:
+                best_struct_raw = s_raw
+
+    if best_struct_raw > 0.0:
+        struct_pts = max(2, min(16, int(round(((best_struct_raw - 0.25) / 0.65) * 16))))
     else:
         struct_pts = int(round(4 + ar_sim * 8))
 
-    # 3. Điểm nhận diện hình thái MobileNetV2 (0–20đ)
-    e1 = f1.get("mobilenet_emb")
-    e2 = f2.get("mobilenet_emb")
-    e2_flip = f2.get("mobilenet_flip")
+    # 3. Điểm nhận diện hình thái MobileNetV2 đa tỷ lệ (so chéo toàn cảnh & cận cảnh)
+    embs1 = [e for e in [f1.get("mobilenet_emb"), f1.get("mobilenet_zoom"), f1.get("mobilenet_center")] if e]
+    embs2 = [e for e in [f2.get("mobilenet_emb"), f2.get("mobilenet_flip"), f2.get("mobilenet_zoom"), f2.get("mobilenet_center")] if e]
+
     ids1 = set(f1.get("top_class_ids", []))
     ids2 = set(f2.get("top_class_ids", []))
     shared_visual_classes = len(ids1.intersection(ids2))
     visually_same_object = shared_visual_classes >= 2
 
-    if e1 and e2:
-        sim_orig = _cosine_sim(e1, e2)
-        sim_flip = _cosine_sim(e1, e2_flip) if e2_flip else sim_orig
-        deep_sim = max(sim_orig, sim_flip)
+    if embs1 and embs2:
+        deep_sim = max(_cosine_sim(a, b) for a in embs1 for b in embs2)
         deep_pts = max(4, min(20, int(round(((deep_sim - 0.35) / 0.60) * 20))))
         if shared_visual_classes >= 3 and deep_sim >= 0.75:
             deep_pts = min(20, deep_pts + 2)
@@ -1848,7 +1884,7 @@ def found_return(id):
 @app.route("/match/<int:item_id>")
 def match_items(item_id=None):
     """
-    Đối sánh v60 (Head-Noun NLP + Spatial Structure 6x6 + MobileNetV2):
+    Đối sánh v61 (Head-Noun NLP + Multi-Scale Spatial Structure 6x6 + MobileNetV2):
     Thang 5 tiêu chí chuẩn 100 điểm (50 + 15 + 15 + 10 + 10 = 100).
     """
     page = request.args.get("page", 1, type=int)
