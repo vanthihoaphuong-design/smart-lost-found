@@ -330,6 +330,8 @@
 {% set found_cnt = tong_found if tong_found is defined else 0 %}
 {% set returned_cnt = so_da_hoan_tra if so_da_hoan_tra is defined else 0 %}
 {% set found_lost_cnt = so_da_tim if so_da_tim is defined else 0 %}
+{% set active_lost_cnt = [0, total_cnt - found_lost_cnt]|max %}
+{% set active_found_cnt = [0, found_cnt - returned_cnt]|max %}
 {% set return_rate = ty_le_hoan_tra if ty_le_hoan_tra is defined else 0 %}
 {% set avg_time_str = thoi_gian_tb if thoi_gian_tb is defined else 'Chưa đủ mẫu' %}
 {% set total_pairs = ai_total_pairs if ai_total_pairs is defined else 0 %}
@@ -447,14 +449,14 @@
 
     <div class="ai-notice-card">
         <div class="ai-notice-title">
-            <span>🔔 Hiệu suất & Cảnh báo tự động từ Hệ thống AI</span>
+            <span>🔔 Trạng thái quét tìm đồ tự động bằng AI</span>
         </div>
         <p class="mb-0 text-secondary" style="font-size: 0.92rem;">
-            ✅ Hệ thống AI tự động đối sánh <strong>{{ total_pairs }}</strong> tổ hợp dữ liệu, loại bỏ <strong>{{ filter_rate }}%</strong> cặp nhiễu khác loại và khoanh vùng <strong>{{ candidate_pairs }}</strong> cặp tiềm năng để hỗ trợ xác minh nhanh.
+            ✅ AI đang ghép thử <strong>{{ active_lost_cnt }} món đang tìm</strong> với <strong>{{ active_found_cnt }} món đang giữ ở tủ</strong> (<strong>{{ total_pairs }} lượt so sánh</strong>), tự động bỏ qua <strong>{{ filter_rate }}%</strong> đồ không khớp và lọc ra <strong>{{ candidate_pairs }} cặp giống nhau</strong> cần kiểm tra.
         </p>
         <div class="ai-metric-badges">
-            <span class="ai-metric-badge">🧠 Lọc nhiễu AI: {{ filter_rate }}%</span>
-            <span class="ai-metric-badge" style="color:#065f46;border-color:#a7f3d0;background:#ecfdf5;">🎯 Cặp trùng khớp tiềm năng: {{ candidate_pairs }} cặp ({{ high_conf_pairs }} cặp độ tin cậy cao)</span>
+            <span class="ai-metric-badge">🧠 Đã loại đồ khác loại: {{ filter_rate }}%</span>
+            <span class="ai-metric-badge" style="color:#065f46;border-color:#a7f3d0;background:#ecfdf5;">🎯 Gợi ý trùng khớp: {{ candidate_pairs }} cặp ({{ high_conf_pairs }} cặp độ tin cậy cao)</span>
             <a href="/match" class="ai-metric-badge text-decoration-none" style="background:#2563eb;color:#ffffff;border-color:#2563eb;">🔍 Xem kết quả đối sánh &rarr;</a>
         </div>
     </div>
