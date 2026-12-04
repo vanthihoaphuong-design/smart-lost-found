@@ -340,9 +340,11 @@ function compressImageFile(file, maxDim = 1024, quality = 0.82) {
 }
 
 function syncAndRenderFiles() {
-    const dt = new DataTransfer();
-    accumulatedFiles.forEach(file => dt.items.add(file));
-    mainInput.files = dt.files;
+    try {
+        const dt = new DataTransfer();
+        accumulatedFiles.forEach(file => dt.items.add(file));
+        mainInput.files = dt.files;
+    } catch (e) {}
 
     counterLabel.innerText = `${accumulatedFiles.length}/3 ảnh`;
     document.getElementById("btnOpenCamera").disabled = accumulatedFiles.length >= 3;
@@ -419,11 +421,40 @@ galleryInput.addEventListener("change", async function () {
     this.value = "";
 });
 
-document.getElementById("foundForm").addEventListener("submit", function () {
+document.getElementById("foundForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
     closeLaptopCamera();
+
     const submitBtn = document.getElementById("btnSubmitForm");
     submitBtn.disabled = true;
     submitBtn.innerHTML = "⏳ Đang lưu & đối sánh AI...";
+
+    try {
+        const formData = new FormData(this);
+        formData.delete("hinh_anh");
+        accumulatedFiles.forEach((file) => {
+            formData.append("hinh_anh", file, file.name);
+        });
+
+        const response = await fetch(this.action, {
+            method: "POST",
+            body: formData
+        });
+
+        if (response.redirected) {
+            window.location.href = response.url;
+        } else if (response.ok) {
+            window.location.href = "/found-list";
+        } else {
+            alert("❌ Có lỗi khi lưu bài đăng, vui lòng thử lại!");
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = "💾 Lưu thông tin";
+        }
+    } catch (err) {
+        alert("❌ Lỗi kết nối mạng khi tải ảnh lên!");
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = "💾 Lưu thông tin";
+    }
 });
 
 async function runAiAutoFill() {
