@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 
 {% block title %}
-Báo nhặt được đồ
+Báo mất đồ
 {% endblock %}
 
 {% block content %}
 
-<h2 class="mb-4 text-success">
-📦 Báo nhặt được đồ
+<h2 class="mb-4 text-primary">
+📢 Báo mất đồ
 </h2>
 
-<form id="foundForm" action="/found" method="POST" enctype="multipart/form-data">
+<form id="lostForm" action="/lost" method="POST" enctype="multipart/form-data">
 
     <div class="row">
         <div class="col-md-6">
@@ -19,7 +19,7 @@ Báo nhặt được đồ
                 type="text" 
                 name="ten_do" 
                 class="form-control" 
-                placeholder="Ví dụ: Áo khoác đồng phục, Laptop Dell..." 
+                placeholder="Ví dụ: Áo khoác đồng phục, Bình nước..." 
                 required>
         </div>
 
@@ -45,92 +45,64 @@ Báo nhặt được đồ
                 type="text" 
                 name="mau_sac" 
                 class="form-control" 
-                placeholder="Ví dụ: Đen, Xanh, Trắng..." 
+                placeholder="Ví dụ: Đen, Xanh, Trắng, Vàng..." 
                 required>
         </div>
 
         <div class="col-md-6">
-            <label class="form-label">Nơi đang gửi đồ / Liên hệ người nhặt</label>
-            <input 
-                type="text" 
-                name="noi_luu_giu" 
-                id="noiLuuGiuInput"
-                list="storageSuggestions"
-                class="form-control" 
-                placeholder="Phòng Bảo vệ, Phòng Đoàn - Đội, hoặc Tên + Lớp..." 
-                required>
-            <datalist id="storageSuggestions">
-                <option value="Phòng Bảo vệ">
-                <option value="Phòng Đoàn - Đội">
-            </datalist>
-            <div class="mt-2 d-flex flex-wrap gap-2">
-                <small class="text-muted align-self-center">Chọn nhanh:</small>
-                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="document.getElementById('noiLuuGiuInput').value='Phòng Bảo vệ'">
-                    🛡️ Phòng Bảo vệ
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-success rounded-pill" onclick="document.getElementById('noiLuuGiuInput').value='Phòng Đoàn - Đội'">
-                    🚩 Phòng Đoàn - Đội
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="let el=document.getElementById('noiLuuGiuInput'); el.value=''; el.focus();">
-                    ✍️ Nhập tên người giữ
-                </button>
-            </div>
+            <label class="form-label">Nơi mất</label>
+            <select name="noi_mat" class="form-select" required>
+                <option value="">-- Chọn nơi mất --</option>
+                <option>Sân trường</option>
+                <option>Nhà xe</option>
+                <option>Căn tin</option>
+                <option>Thư viện</option>
+                <option>Sân bóng</option>
+
+                <option>Phòng STEM</option>
+                <option>Phòng Tin học 1</option>
+                <option>Phòng Tin học 2</option>
+
+                <option>Phòng Văn</option>
+                <option>Phòng Sử - Địa</option>
+                <option>Phòng Hội trường</option>
+                <option>Phòng Đoàn - Đội</option>
+                <option>Khu Văn phòng</option>
+                <option>Phòng Tâm lý</option>
+
+                <option>6A1</option><option>6A2</option><option>6A3</option>
+                <option>7A1</option><option>7A2</option><option>7A3</option>
+                <option>8A1</option><option>8A2</option><option>8A3</option>
+                <option>9A1</option><option>9A2</option><option>9A3</option>
+                <option>10A1</option><option>10A2</option><option>10A3</option>
+                <option>11A1</option><option>11A2</option>
+                <option>12A1</option><option>12A2</option>
+            </select>
         </div>
     </div>
 
     <br>
 
-    <label class="form-label">Nơi nhặt</label>
-    <select name="noi_nhat" class="form-select" required>
-        <option value="">-- Chọn nơi nhặt --</option>
-        <option>Sân trường</option>
-        <option>Nhà xe</option>
-        <option>Căn tin</option>
-        <option>Thư viện</option>
-        <option>Sân bóng</option>
-
-        <option>Phòng STEM</option>
-        <option>Phòng Tin học 1</option>
-        <option>Phòng Tin học 2</option>
-
-        <option>Phòng Văn</option>
-        <option>Phòng Sử - Địa</option>
-        <option>Phòng Hội trường</option>
-        <option>Phòng Đoàn - Đội</option>
-        <option>Khu Văn phòng</option>
-        <option>Phòng Tâm lý</option>
-
-        <option>6A1</option><option>6A2</option><option>6A3</option>
-        <option>7A1</option><option>7A2</option><option>7A3</option>
-        <option>8A1</option><option>8A2</option><option>8A3</option>
-        <option>9A1</option><option>9A2</option><option>9A3</option>
-        <option>10A1</option><option>10A2</option><option>10A3</option>
-        <option>11A1</option><option>11A2</option>
-        <option>12A1</option><option>12A2</option>
-    </select>
-
-    <br>
-
     <div>
-        <label class="form-label fw-semibold">🔍 Dấu hiệu nhận dạng riêng <span class="text-muted fw-normal">(Giúp trả đúng chủ nhân khi có nhiều đồ giống nhau)</span></label>
+        <label class="form-label fw-semibold">🔍 Dấu hiệu nhận dạng riêng <span class="text-muted fw-normal">(Rất hữu ích với đồ đồng phục giống nhau)</span></label>
         <textarea 
             name="mo_ta" 
             class="form-control" 
             rows="2" 
-            placeholder="Ví dụ: Mác cổ ghi tên Minh, khóa kéo bị kẹt, tay áo có vết mực, móc khóa gấu bông..."></textarea>
-        <small class="text-muted">💡 Quan sát tem mác, tên ghi trên đồ, vết xước hoặc phụ kiện đi kèm để nhập vào đây.</small>
+            placeholder="Ví dụ: Có ghi tên Minh ở mác cổ áo, khóa kéo hơi kẹt, tay trái dính vết mực nhỏ, gắn móc khóa gấu bông..."></textarea>
+        <small class="text-muted">💡 Ghi rõ tên viết trên mác/vỏ, lớp, vết xước, khóa hỏng hoặc đồ để trong túi để AI phân biệt chính xác.</small>
     </div>
 
     <br>
 
     <div class="row">
         <div class="col-md-6">
-            <label class="form-label">Ngày nhặt</label>
-            <input type="date" name="ngay_nhat" class="form-control" required>
+            <label class="form-label">Ngày mất</label>
+            <input type="date" name="ngay_mat" class="form-control" required>
         </div>
 
         <div class="col-md-6">
-            <label class="form-label">Ảnh đồ vật (<span id="imgCounterLabel" class="text-success fw-bold">0/3 ảnh</span>: mặt trước, mặt sau, chi tiết)</label>
+            <label class="form-label">Ảnh đồ vật (<span id="imgCounterLabel" class="text-primary fw-bold">0/3 ảnh</span>: mặt trước, mặt sau, chi tiết)</label>
             
             <!-- Input thực tế gửi lên server -->
             <input type="file" name="hinh_anh" id="previewImage" accept="image/*" multiple class="d-none">
@@ -140,7 +112,7 @@ Báo nhặt được đồ
             <input type="file" id="galleryInput" accept="image/*" multiple class="d-none">
 
             <div class="d-flex flex-wrap gap-2">
-                <button type="button" id="btnOpenCamera" class="btn btn-outline-success fw-semibold" onclick="openLaptopCamera()">
+                <button type="button" id="btnOpenCamera" class="btn btn-outline-primary fw-semibold" onclick="openLaptopCamera()">
                     📸 Chụp bằng Camera
                 </button>
                 <button type="button" id="btnOpenGallery" class="btn btn-outline-secondary fw-semibold" onclick="document.getElementById('galleryInput').click()">
@@ -150,7 +122,7 @@ Báo nhặt được đồ
             <small id="compressStatus" class="text-muted d-block mt-1">💡 Hỗ trợ chụp trực tiếp bằng Camera laptop/điện thoại, tự động tối ưu dung lượng siêu nhẹ (~120KB).</small>
 
             <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
-                <button type="button" id="btnAiAutoFill" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-semibold" onclick="runAiAutoFill()">
+                <button type="button" id="btnAiAutoFill" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" onclick="runAiAutoFill()">
                     ✨ AI tự nhận diện màu & loại đồ từ ảnh
                 </button>
                 <span id="aiAutoFillStatus" class="small text-muted"></span>
@@ -161,7 +133,7 @@ Báo nhặt được đồ
     <!-- Khung Camera trực tiếp (Webcam Laptop / Điện thoại) -->
     <div id="webcamBox" class="mt-3 p-3 border rounded-4 bg-light text-center d-none shadow-sm">
         <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="fw-bold text-success">📷 Camera trực tiếp (Đưa đồ vật vào giữa khung hình)</span>
+            <span class="fw-bold text-primary">📷 Camera trực tiếp (Đưa đồ vật vào giữa khung hình)</span>
             <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="closeLaptopCamera()">
                 ✖ Đóng camera
             </button>
@@ -170,7 +142,7 @@ Báo nhặt được đồ
             <video id="webcamVideo" autoplay playsinline muted class="w-100 rounded-3 border bg-dark" style="max-height: 340px; object-fit: cover;"></video>
         </div>
         <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
-            <button type="button" id="btnSnapPhoto" class="btn btn-success fw-bold px-4 rounded-pill" onclick="captureFromWebcam()">
+            <button type="button" id="btnSnapPhoto" class="btn btn-primary fw-bold px-4 rounded-pill" onclick="captureFromWebcam()">
                 📸 Chụp ảnh này
             </button>
             <button type="button" id="btnSwitchCam" class="btn btn-outline-secondary rounded-pill px-3" onclick="switchCameraFacing()">
@@ -186,10 +158,10 @@ Báo nhặt được đồ
     <br>
 
     <div class="text-center">
-        <button type="submit" id="btnSubmitForm" class="btn btn-success btn-lg">
+        <button type="submit" id="btnSubmitForm" class="btn btn-primary btn-lg">
             💾 Lưu thông tin
         </button>
-        <a href="/found-list" class="btn btn-secondary btn-lg">
+        <a href="/lost-list" class="btn btn-secondary btn-lg">
             📋 Danh sách
         </a>
     </div>
@@ -340,9 +312,11 @@ function compressImageFile(file, maxDim = 1024, quality = 0.82) {
 }
 
 function syncAndRenderFiles() {
-    const dt = new DataTransfer();
-    accumulatedFiles.forEach(file => dt.items.add(file));
-    mainInput.files = dt.files;
+    try {
+        const dt = new DataTransfer();
+        accumulatedFiles.forEach(file => dt.items.add(file));
+        mainInput.files = dt.files;
+    } catch (e) {}
 
     counterLabel.innerText = `${accumulatedFiles.length}/3 ảnh`;
     document.getElementById("btnOpenCamera").disabled = accumulatedFiles.length >= 3;
@@ -398,7 +372,7 @@ async function handleIncomingFiles(fileList) {
     const btnGal = document.getElementById("btnOpenGallery");
     btnCam.disabled = true;
     btnGal.disabled = true;
-    compressStatus.innerHTML = '<span class="text-success fw-semibold">⏳ Đang nén tối ưu ảnh...</span>';
+    compressStatus.innerHTML = '<span class="text-primary fw-semibold">⏳ Đang nén tối ưu ảnh...</span>';
 
     for (const file of toProcess) {
         const optimized = await compressImageFile(file, 1024, 0.82);
@@ -419,11 +393,40 @@ galleryInput.addEventListener("change", async function () {
     this.value = "";
 });
 
-document.getElementById("foundForm").addEventListener("submit", function () {
+document.getElementById("lostForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
     closeLaptopCamera();
+
     const submitBtn = document.getElementById("btnSubmitForm");
     submitBtn.disabled = true;
     submitBtn.innerHTML = "⏳ Đang lưu & đối sánh AI...";
+
+    try {
+        const formData = new FormData(this);
+        formData.delete("hinh_anh");
+        accumulatedFiles.forEach((file) => {
+            formData.append("hinh_anh", file, file.name);
+        });
+
+        const response = await fetch(this.action, {
+            method: "POST",
+            body: formData
+        });
+
+        if (response.redirected) {
+            window.location.href = response.url;
+        } else if (response.ok) {
+            window.location.href = "/lost-list";
+        } else {
+            alert("❌ Có lỗi khi lưu bài đăng, vui lòng thử lại!");
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = "💾 Lưu thông tin";
+        }
+    } catch (err) {
+        alert("❌ Lỗi kết nối mạng khi tải ảnh lên!");
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = "💾 Lưu thông tin";
+    }
 });
 
 async function runAiAutoFill() {
@@ -436,7 +439,7 @@ async function runAiAutoFill() {
     }
 
     btn.disabled = true;
-    statusEl.innerHTML = '<span class="text-success">⏳ AI MobileNetV2 đang phân tích ảnh...</span>';
+    statusEl.innerHTML = '<span class="text-primary">⏳ AI MobileNetV2 đang phân tích ảnh...</span>';
 
     const formData = new FormData();
     formData.append("image", accumulatedFiles[0]);
